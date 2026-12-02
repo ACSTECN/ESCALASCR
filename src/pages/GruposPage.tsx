@@ -20,8 +20,8 @@ import { Modal } from '@/components/ui/Modal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Badge } from '@/components/ui/Badge';
-import { dbGrupos, dbCondutores } from '@/lib/db';
-import type { Grupo, Condutor, GrupoCondutor } from '@/types';
+import { dbGrupos, dbCondutores, dbHubs } from '@/lib/db';
+import type { Grupo, Condutor, GrupoCondutor, Hub } from '@/types';
 import { useAuthStore, canWrite } from '@/store/auth';
 
 const apenasDigitos = (v: string | null | undefined) => (v || '').replace(/\D/g, '');
@@ -44,16 +44,18 @@ export function GruposPage() {
 
   const [grupos, setGrupos] = useState<GrupoComVinculos[]>([]);
   const [condutores, setCondutores] = useState<Condutor[]>([]);
+  const [hubs, setHubs] = useState<Hub[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
   // Modal criar/editar grupo
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Grupo | null>(null);
-  const [form, setForm] = useState<{ nome: string; ativo: boolean; observacao: string }>({
+  const [form, setForm] = useState<{ nome: string; ativo: boolean; observacao: string; hub_id: string }>({
     nome: '',
     ativo: true,
     observacao: '',
+    hub_id: '',
   });
   const [saving, setSaving] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -71,6 +73,7 @@ export function GruposPage() {
   const [resultadoVinculo, setResultadoVinculo] = useState<{
     vinculados: number;
     naoEncontrados: string[];
+    bloqueados: string[];
   } | null>(null);
   const [buscaRegistrado, setBuscaRegistrado] = useState('');
   const [buscaVinculado, setBuscaVinculado] = useState('');
@@ -93,9 +96,10 @@ export function GruposPage() {
 
   const loadData = async () => {
     setLoading(true);
-    const [g, c] = await Promise.all([dbGrupos.list(), dbCondutores.list()]);
+    const [g, c, h] = await Promise.all([dbGrupos.list(), dbCondutores.list(), dbHubs.listAtivos()]);
     setGrupos((g.data as GrupoComVinculos[]) || []);
     setCondutores((c.data as Condutor[]) || []);
+    setHubs((h.data as Hub[]) || []);
     setLoading(false);
   };
 
@@ -118,6 +122,11 @@ export function GruposPage() {
     return indiceCondutores.porCpf.get(cpf);
   };
 
+  // Regra de sigla/HUB: o entregador só pode entrar em um grupo do mesmo HUB.
+  // Ex.: grupo HCPQ (Campinas) não aceita entregador de HBHZ (BH).
+  const condutorDeOutroHub = (condutor: Condutor): boolean =>
+    !!gerirGrupo?.hub_id && !!condutor.hub_id && condutor.hub_id !== gerirGrupo.hub_id;
+
   const gruposFiltrados = useMemo(() => {
     const termo = search.trim().toLowerCase();
     if (!termo) return grupos;
@@ -129,8 +138,8 @@ export function GruposPage() {
     setEditing(grupo || null);
     setForm(
       grupo
-        ? { nome: grupo.nome, ativo: grupo.ativo, observacao: grupo.observacao || '' }
-        : { nome: '', ativo: true, observacao: '' }
+        ? { nome: grupo.nome, ativo: grupo.ativo, observacao: grupo.observacao || '', hub_id: grupo.hub_id || '' }
+        : { nome: '', ativo: true, observacao: '', hub_id: '' }
     );
     setModalOpen(true);
   };
@@ -144,6 +153,7 @@ export function GruposPage() {
       nome: form.nome.trim(),
       ativo: form.ativo,
       observacao: form.observacao.trim() || null,
+      hub_id: form.hub_id || null,
     };
     const { error } = editing
       ? await dbGrupos.update(editing.id, payload)
@@ -188,12 +198,13 @@ export function GruposPage() {
       .filter(Boolean);
 
     if (tokens.length === 0) {
-      setResultadoVinculo({ vinculados: 0, naoEncontrados: [] });
+      setResultadoVinculo({ vinculados: 0, naoEncontrados: [], bloqueados: [] });
       return;
     }
 
     const ids = new Set<string>();
     const naoEncontrados: string[] = [];
+    const bloqueados: string[] = [];
     for (const token of tokens) {
       const cpf = apenasDigitos(token);
       if (cpf.length !== 11) {
@@ -201,12 +212,19 @@ export function GruposPage() {
         continue;
       }
       const condutor = acharCondutor(token);
-      if (condutor) ids.add(condutor.id);
-      else naoEncontrados.push(formatarCpf(cpf));
+      if (!condutor) {
+        naoEncontrados.push(formatarCpf(cpf));
+        continue;
+      }
+      if (condutorDeOutroHub(condutor)) {
+        bloqueados.push(condutor.nome_completo);
+        continue;
+      }
+      ids.add(condutor.id);
     }
 
     if (ids.size === 0) {
-      setResultadoVinculo({ vinculados: 0, naoEncontrados });
+      setResultadoVinculo({ vinculados: 0, naoEncontrados, bloqueados });
       return;
     }
 
@@ -216,7 +234,7 @@ export function GruposPage() {
     setVinculados((data as GrupoCondutor[]) || []);
     setSalvandoVinculos(false);
     setColarIds('');
-    setResultadoVinculo({ vinculados: ids.size, naoEncontrados });
+    setResultadoVinculo({ vinculados: ids.size, naoEncontrados, bloqueados });
     loadData();
   };
 
@@ -267,14 +285,18 @@ export function GruposPage() {
     loadData();
   };
 
-  const vincularCondutorRegistrado = async (condutorId: string) => {
+  const vincularCondutorRegistrado = async (condutor: Condutor) => {
     if (!gerirGrupo) return;
+    if (condutorDeOutroHub(condutor)) {
+      setResultadoVinculo({ vinculados: 0, naoEncontrados: [], bloqueados: [condutor.nome_completo] });
+      return;
+    }
     setSalvandoVinculos(true);
-    await dbGrupos.addCondutores(gerirGrupo.id, [condutorId]);
+    await dbGrupos.addCondutores(gerirGrupo.id, [condutor.id]);
     const { data } = await dbGrupos.listCondutores(gerirGrupo.id);
     setVinculados((data as GrupoCondutor[]) || []);
     setSalvandoVinculos(false);
-    setResultadoVinculo({ vinculados: 1, naoEncontrados: [] });
+    setResultadoVinculo({ vinculados: 1, naoEncontrados: [], bloqueados: [] });
     loadData();
   };
 
@@ -358,6 +380,11 @@ export function GruposPage() {
                           <Badge variant={grupo.ativo ? 'success' : 'gray'}>
                             {grupo.ativo ? 'Ativo' : 'Inativo'}
                           </Badge>
+                          {grupo.hub?.sigla ? (
+                            <Badge variant="info">{grupo.hub.sigla}</Badge>
+                          ) : (
+                            <Badge variant="warning">Sem HUB</Badge>
+                          )}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                           <button
@@ -431,8 +458,27 @@ export function GruposPage() {
               className="input"
               value={form.nome}
               onChange={(e) => setForm({ ...form, nome: e.target.value })}
-              placeholder="Ex.: Grupo Manhã"
+              placeholder="Ex.: HCPQ - Manhã"
             />
+          </div>
+
+          <div>
+            <label className="label">HUB do grupo</label>
+            <select
+              className="input"
+              value={form.hub_id}
+              onChange={(e) => setForm({ ...form, hub_id: e.target.value })}
+            >
+              <option value="">— Sem HUB (não valida sigla) —</option>
+              {hubs.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.sigla} · {h.nome}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-slate-500">
+              O grupo só poderá ser liberado em coletas deste mesmo HUB.
+            </p>
           </div>
 
           <div>
@@ -523,6 +569,19 @@ export function GruposPage() {
                       </div>
                     </div>
                   )}
+                  {resultadoVinculo.bloqueados.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                      <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
+                      <div>
+                        <p>
+                          {resultadoVinculo.bloqueados.length} entregador(es) de outro HUB não
+                          {resultadoVinculo.bloqueados.length === 1 ? ' entrou' : ' entraram'}. Grupo é{' '}
+                          <strong>{gerirGrupo?.hub?.sigla || 'sem HUB definido'}</strong>:
+                        </p>
+                        <p className="mt-1 break-all text-xs">{resultadoVinculo.bloqueados.join(', ')}</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -551,28 +610,41 @@ export function GruposPage() {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {condutoresRegistradosFiltrados.map((condutor) => (
-                    <div
-                      key={condutor.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-slate-800">
-                          {condutor.nome_completo}
-                        </div>
-                        <div className="truncate text-xs text-slate-500">
-                          {condutor.cpf || 'Sem CPF'}
-                        </div>
-                      </div>
-                      <button
-                        className="btn-primary !px-3 !py-1.5 text-xs whitespace-nowrap"
-                        onClick={() => vincularCondutorRegistrado(condutor.id)}
-                        disabled={salvandoVinculos}
+                  {condutoresRegistradosFiltrados.map((condutor) => {
+                    const bloqueado = condutorDeOutroHub(condutor);
+                    return (
+                      <div
+                        key={condutor.id}
+                        className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 ${
+                          bloqueado
+                            ? 'border-amber-200 bg-amber-50'
+                            : 'border-slate-200 bg-slate-50'
+                        }`}
                       >
-                        Vincular
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium text-slate-800">
+                            {condutor.nome_completo}
+                          </div>
+                          <div className="truncate text-xs text-slate-500">
+                            {condutor.cpf || 'Sem CPF'}
+                            {bloqueado && (
+                              <span className="ml-1 text-amber-700">
+                                · HUB {condutor.hub?.sigla || 'diferente'} (não é {gerirGrupo?.hub?.sigla || 'deste grupo'})
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          className="btn-primary !px-3 !py-1.5 text-xs whitespace-nowrap"
+                          onClick={() => vincularCondutorRegistrado(condutor)}
+                          disabled={salvandoVinculos || bloqueado}
+                          title={bloqueado ? 'Este entregador é de outro HUB' : 'Vincular ao grupo'}
+                        >
+                          {bloqueado ? 'Bloqueado' : 'Vincular'}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

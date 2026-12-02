@@ -213,7 +213,7 @@ export function CondutoresPage() {
   const [todosCondutores, setTodosCondutores] = useState<Condutor[]>([]);
   useEffect(() => {
     if (!importOpen) return;
-    dbCondutores.list().then(({ data }) => setTodosCondutores((data as Condutor[]) || []));
+    dbCondutores.listAll().then(({ data }) => setTodosCondutores(data || []));
   }, [importOpen]);
 
   const hubsFiltro = filtroCidade ? hubs.filter((h) => h.cidade_id === filtroCidade) : hubs;
@@ -384,6 +384,27 @@ export function CondutoresPage() {
         return;
       }
     } else {
+      // Evita criar duplicado no cadastro manual: consulta a base completa e
+      // bloqueia quando já existe cadastro com o mesmo CPF, nome completo ou
+      // primeiro+segundo nome (mesma regra da importação).
+      const { data: existentes } = await dbCondutores.listAll();
+      const indice = criarIndiceCondutores(existentes || []);
+      const localizado = localizarExistente(indice, payload.nome_completo, payload.cpf || '');
+      if (localizado.condutor) {
+        alert(
+          `Já existe um cadastro parecido: "${localizado.condutor.nome_completo}"` +
+            `${localizado.condutor.cpf ? ` (CPF ${localizado.condutor.cpf})` : ''}.\n\n` +
+            'Para não gerar duplicado, edite o cadastro existente em vez de criar outro.'
+        );
+        return;
+      }
+      if (localizado.ambiguo) {
+        alert(
+          'Já existem cadastros com o mesmo primeiro e segundo nome.\n\n' +
+            'Revise a lista antes de criar para não gerar duplicado.'
+        );
+        return;
+      }
       const { error } = await dbCondutores.create(payload);
       if (error) {
         alert(`Não foi possível salvar: ${error.message}`);
@@ -1028,8 +1049,8 @@ export function CondutoresPage() {
       return;
     }
 
-    const { data: existentesData } = await dbCondutores.list();
-    const existentes = (existentesData as Condutor[]) || [];
+    const { data: existentesData } = await dbCondutores.listAll();
+    const existentes = existentesData || [];
     const indice = criarIndiceCondutores(existentes);
 
     let imported = 0;

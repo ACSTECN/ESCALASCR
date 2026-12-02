@@ -175,9 +175,11 @@ export interface Grupo {
   nome: string;
   ativo: boolean;
   observacao: string | null;
+  hub_id: string | null;
   created_at: string;
   updated_at: string;
   // joined
+  hub?: Hub | null;
   vinculos?: {
     condutor_id: string;
     condutor?: { nome_completo: string; cpf: string | null } | null;

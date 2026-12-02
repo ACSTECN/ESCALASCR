@@ -71,15 +71,27 @@ export const dbHubs = {
 // CONDUTORES
 // ============================================================
 export const dbCondutores = {
-  list: (search?: string) => {
-    let q = supabase
-      .from('condutores')
-      .select('*, cidade:cidades(*), hub:hubs(*), rota_fixa:rotas_fixas(*)')
-      .order('nome_completo');
-    if (search) {
-      q = q.or(`nome_completo.ilike.%${search}%, telefone.ilike.%${search}%, cpf.ilike.%${search}%, observacoes.ilike.%${search}%`);
+  list: async (search?: string) => {
+    // Pagina toda a base. Sem isso o Supabase devolve apenas as 1.000 primeiras
+    // linhas, e condutores fora do corte "desaparecem" das telas de agendamento.
+    const pageSize = 1000;
+    const rows: Condutor[] = [];
+    for (let from = 0; ; from += pageSize) {
+      let q = supabase
+        .from('condutores')
+        .select('*, cidade:cidades(*), hub:hubs(*), rota_fixa:rotas_fixas(*)')
+        .order('nome_completo')
+        .order('id')
+        .range(from, from + pageSize - 1);
+      if (search) {
+        q = q.or(`nome_completo.ilike.%${search}%, telefone.ilike.%${search}%, cpf.ilike.%${search}%, observacoes.ilike.%${search}%`);
+      }
+      const { data, error } = await q;
+      if (error) return { data: null, error };
+      rows.push(...((data || []) as Condutor[]));
+      if (!data || data.length < pageSize) break;
     }
-    return q;
+    return { data: rows, error: null };
   },
   listAllForMatching: async () => {
     const pageSize = 1000;
@@ -99,12 +111,44 @@ export const dbCondutores = {
     }
     return { data: rows, error: null };
   },
-  listAtivos: () =>
-    supabase
-      .from('condutores')
-      .select('*, cidade:cidades(*), hub:hubs(*), rota_fixa:rotas_fixas(*)')
-      .eq('status', 'ativo')
-      .order('nome_completo'),
+  listAll: async () => {
+    // Pagina toda a base. Usado na deduplicação da importação, que antes sofria
+    // com o limite de 1.000 linhas do Supabase (registros após o corte nunca
+    // eram encontrados e acabavam recriados a cada importação).
+    const pageSize = 1000;
+    const rows: Condutor[] = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('condutores')
+        .select('*')
+        .order('nome_completo')
+        .order('id')
+        .range(from, from + pageSize - 1);
+      if (error) return { data: null, error };
+      rows.push(...((data || []) as Condutor[]));
+      if (!data || data.length < pageSize) break;
+    }
+    return { data: rows, error: null };
+  },
+  listAtivos: async () => {
+    // Idem list(): pagina toda a base de ativos para não perder registros
+    // fora das 1.000 primeiras linhas (dropdown de agendamento, importação).
+    const pageSize = 1000;
+    const rows: Condutor[] = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('condutores')
+        .select('*, cidade:cidades(*), hub:hubs(*), rota_fixa:rotas_fixas(*)')
+        .eq('status', 'ativo')
+        .order('nome_completo')
+        .order('id')
+        .range(from, from + pageSize - 1);
+      if (error) return { data: null, error };
+      rows.push(...((data || []) as Condutor[]));
+      if (!data || data.length < pageSize) break;
+    }
+    return { data: rows, error: null };
+  },
   create: (data: Partial<Condutor>) =>
     supabase.from('condutores').insert(data).select().single(),
   update: (id: string, data: Partial<Condutor>) =>
@@ -507,11 +551,11 @@ export const dbGrupos = {
   list: () =>
     supabase
       .from('grupos')
-      .select('*, vinculos:grupo_condutores(condutor_id, condutor:condutores(nome_completo, cpf))')
+      .select('*, hub:hubs(*), vinculos:grupo_condutores(condutor_id, condutor:condutores(nome_completo, cpf))')
       .order('nome'),
 
   listAtivos: () =>
-    supabase.from('grupos').select('*').eq('ativo', true).order('nome'),
+    supabase.from('grupos').select('*, hub:hubs(*)').eq('ativo', true).order('nome'),
 
   create: (data: Partial<Grupo>) =>
     supabase.from('grupos').insert(data).select().single(),

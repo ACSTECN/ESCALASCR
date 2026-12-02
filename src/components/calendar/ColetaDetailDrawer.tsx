@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Clock, Users, Target, Plus, Trash2, Pencil, Check, Upload, Download, Square, CheckSquare, ArrowRightLeft, Search, Layers, Lock, UserPlus } from 'lucide-react';
+import { X, Clock, Users, Target, Plus, Trash2, Pencil, Check, Upload, Download, Square, CheckSquare, ArrowRightLeft, Search, Layers, Lock, UserPlus, AlertTriangle } from 'lucide-react';
 import type { Coleta, Condutor, Agendamento, Grupo, GrupoCondutor, StatusAgendamento } from '@/types';
 import { calcColetaStats, dbAgendamentos, dbCondutores, dbColetas, dbGrupos, dbMensagensMagalog } from '@/lib/db';
 import { formatDateBR, formatTime, getOccupancyColor, colorClasses, toCSV, downloadFile } from '@/utils';
@@ -309,6 +309,23 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
   };
 
   const toggleGrupo = (grupoId: string) => {
+    const grupo = grupos.find((g) => g.id === grupoId);
+    if (!grupo) return;
+
+    // Regra de sigla/HUB: um grupo só pode ser liberado em coletas do MESMO HUB.
+    // Sem isso, liberar um grupo de Campinas (HCPQ) numa coleta de Guarulhos
+    // (HGRU) faria o pessoal errado enxergar a vaga no link do entregador.
+    if (grupo.hub_id && coleta && grupo.hub_id !== coleta.hub_id) {
+      const siglaGrupo = grupo.hub?.sigla || 'outro HUB';
+      const siglaColeta = coleta.hub?.sigla || 'outro HUB';
+      alert(
+        `Não pode liberar este grupo aqui.\n\n` +
+          `O grupo "${grupo.nome}" é do HUB ${siglaGrupo}, mas esta coleta é do HUB ${siglaColeta}.\n` +
+          `Libere apenas grupos do mesmo HUB da coleta.`
+      );
+      return;
+    }
+
     const ids = gruposLiberados.includes(grupoId)
       ? gruposLiberados.filter((id) => id !== grupoId)
       : [...gruposLiberados, grupoId];
@@ -332,6 +349,20 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
 
   const adicionarCondutorLiberado = (condutorId: string) => {
     if (condutoresLiberados.includes(condutorId)) return;
+
+    // Mesma regra do grupo: só libera entregador do MESMO HUB da coleta.
+    const condutor = condutores.find((cd) => cd.id === condutorId);
+    if (condutor?.hub_id && coleta && condutor.hub_id !== coleta.hub_id) {
+      const siglaCondutor = condutor.hub?.sigla || 'outro HUB';
+      const siglaColeta = coleta.hub?.sigla || 'outro HUB';
+      alert(
+        `Não pode liberar este entregador aqui.\n\n` +
+          `O entregador é do HUB ${siglaCondutor}, mas esta coleta é do HUB ${siglaColeta}.\n` +
+          `Libere apenas entregadores do mesmo HUB da coleta.`
+      );
+      return;
+    }
+
     setBuscaLiberado('');
     salvarCondutoresLiberados([...condutoresLiberados, condutorId]);
   };
@@ -427,18 +458,33 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
         { data: condutoresData, error: condutoresError },
         { data: mensagensData, error: mensagensError },
         { data: agendamentosData, error: agendamentosError },
+        { data: gruposData },
       ] = await Promise.all([
         dbCondutores.listAtivos(),
         dbMensagensMagalog.listComSenhaParaImportacao(),
         dbAgendamentos.listByColeta(coleta.id),
+        dbGrupos.list(),
       ]);
 
       if (condutoresError) throw new Error(`Falha ao carregar condutores: ${condutoresError.message}`);
       if (mensagensError) throw new Error(`Falha ao consultar mensagens MAGALOG: ${mensagensError.message}`);
       if (agendamentosError) throw new Error(`Falha ao conferir a coleta: ${agendamentosError.message}`);
 
+      // Entregadores que estão em algum grupo deste HUB. Entram na agenda mesmo
+      // sem cidade/HUB cadastrado — a inclusão no grupo já define a elegibilidade.
+      const membrosDosGruposDoHub = new Set<string>();
+      for (const g of ((gruposData as Grupo[]) || [])) {
+        if (g.hub_id !== coleta.hub_id) continue;
+        for (const v of g.vinculos || []) {
+          membrosDosGruposDoHub.add(v.condutor_id);
+        }
+      }
+
       const candidatos = ((condutoresData as Condutor[]) || []).filter(
-        (cd) => cd.hub_id === coleta.hub_id && cd.status === 'ativo' && !cd.fez_integracao
+        (cd) =>
+          cd.status === 'ativo' &&
+          !cd.fez_integracao &&
+          (cd.hub_id === coleta.hub_id || membrosDosGruposDoHub.has(cd.id))
       );
       const mensagens = mensagensData || [];
       const cpfsComSenha = new Set<string>();
@@ -623,7 +669,12 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
     const { data: todosCondutores } = await dbCondutores.list();
     const condutoresList = (todosCondutores as Condutor[]) || [];
     const cpfMap = new Map<string, Condutor[]>();
+    // Índice por nome normalizado: evita criar cadastro repetido quando a lista
+    // colada traz só o nome (sem CPF).
+    const nomeMap = new Map<string, Condutor>();
     for (const cd of condutoresList) {
+      const nome = normalizarNome(cd.nome_completo || '');
+      if (nome && !nomeMap.has(nome)) nomeMap.set(nome, cd);
       if (!cd.cpf) continue;
       const cpf = cd.cpf.replace(/\D/g, '');
       const atuais = cpfMap.get(cpf) || [];
@@ -651,6 +702,11 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
             (cd) => normalizarNome(cd.nome_completo || '') === nomeNormalizado
           )
         : undefined;
+      // Sem CPF (ou CPF ainda não cadastrado): reaproveita o cadastro existente
+      // pelo nome em vez de criar duplicado.
+      if (!condutor && nomeNormalizado) {
+        condutor = nomeMap.get(nomeNormalizado);
+      }
       // Cria o condutor se não existir
       if (!condutor) {
         const { data: novo, error: erroCriacao } = await dbCondutores.create({
@@ -669,6 +725,7 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
         if (novo) {
           condutor = novo as Condutor;
           criados++;
+          if (nomeNormalizado && !nomeMap.has(nomeNormalizado)) nomeMap.set(nomeNormalizado, condutor);
           if (item.cpf) {
             const atuais = cpfMap.get(item.cpf) || [];
             atuais.push(condutor);
@@ -1215,24 +1272,43 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
                   <div className="space-y-2">
                     {grupos.map((g) => {
                       const ativo = gruposLiberados.includes(g.id);
+                      const outroHub = !!g.hub_id && !!coleta.hub_id && g.hub_id !== coleta.hub_id;
                       return (
                         <button
                           key={g.id}
                           type="button"
                           disabled={salvandoLiberacao}
                           onClick={() => toggleGrupo(g.id)}
+                          title={
+                            outroHub
+                              ? `Grupo do HUB ${g.hub?.sigla || '?'}; esta coleta é ${coleta.hub?.sigla || '?'}. Não pode liberar.`
+                              : undefined
+                          }
                           className={`w-full flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm text-left transition disabled:opacity-60 ${
                             ativo
                               ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              : outroHub
+                                ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
                           {ativo ? (
                             <CheckSquare size={16} className="text-emerald-600 flex-shrink-0" />
+                          ) : outroHub ? (
+                            <AlertTriangle size={16} className="text-amber-500 flex-shrink-0" />
                           ) : (
                             <Square size={16} className="text-slate-300 flex-shrink-0" />
                           )}
                           <span className="truncate font-medium">{g.nome}</span>
+                          {g.hub?.sigla && (
+                            <span
+                              className={`ml-auto flex-shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                outroHub ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {g.hub.sigla}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
