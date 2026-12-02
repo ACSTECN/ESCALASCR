@@ -668,15 +668,21 @@ export function CondutoresPage() {
   ): { condutor: Condutor | null; ambiguo: boolean; motivo: 'cpf' | 'nome' | null } => {
     const nomeNormalizado = normalizarNome(nome);
     const cpfDigits = (cpf || '').replace(/\D/g, '');
+    const temCpf = cpfDigits.length === 11;
 
     const porChave = indice.porChave.get(`${nomeNormalizado}::${cpfDigits}`);
     if (porChave) return { condutor: porChave, ambiguo: false, motivo: 'nome' };
 
-    if (cpfDigits.length === 11) {
+    if (temCpf) {
+      // Quando ha CPF, a identificacao e pelo CPF. Nao usamos nome curto
+      // (primeiro+segundo) para evitar bloquear pessoas diferentes com nomes
+      // parecidos (ex.: "MARIA DE NAZARE" vs "MARIA DE FATIMA").
       const porCpf = indice.porCpf.get(cpfDigits);
       if (porCpf) return { condutor: porCpf, ambiguo: false, motivo: 'cpf' };
+      return { condutor: null, ambiguo: false, motivo: null };
     }
 
+    // Sem CPF: deduplica por nome completo e, por fim, por primeiro+segundo nome.
     const porNome = indice.porNome.get(nomeNormalizado);
     if (porNome) return { condutor: porNome, ambiguo: false, motivo: 'nome' };
 
