@@ -10,7 +10,7 @@ export type StatusAgendamento =
   | 'concluido';
 
 export type StatusColeta = 'programada' | 'em_andamento' | 'finalizada' | 'cancelada';
-export type TipoPortaria = 'belo_horizonte' | 'guarulhos';
+export type TipoPortaria = 'belo_horizonte' | 'guarulhos' | 'fortaleza';
 
 export interface Cidade {
   id: string;

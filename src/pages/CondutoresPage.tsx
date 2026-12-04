@@ -12,6 +12,18 @@ import { useAuthStore } from '@/store/auth';
 import { canWrite } from '@/store/auth';
 import * as XLSX from 'xlsx';
 
+// Rótulos das portarias (sigla curta para badges, nome longo para exportação).
+const PORTARIA_SIGLAS: Record<string, string> = {
+  belo_horizonte: 'BH',
+  guarulhos: 'GRU',
+  fortaleza: 'HFOR',
+};
+const PORTARIA_NOMES: Record<string, string> = {
+  belo_horizonte: 'Belo Horizonte',
+  guarulhos: 'Guarulhos',
+  fortaleza: 'Fortaleza',
+};
+
 // Lê o arquivo respeitando a codificação real. CSV gerado pelo Excel em português
 // costuma vir em Windows-1252; ler como UTF-8 produziria acentos corrompidos.
 const decodificarBuffer = (buffer: ArrayBuffer) => {
@@ -337,6 +349,10 @@ export function CondutoresPage() {
       'Portaria Guarulhos': (portariasPorCondutor.get(c.id) || []).find((p) => p.portaria === 'guarulhos')
         ? ((portariasPorCondutor.get(c.id) || []).find((p) => p.portaria === 'guarulhos')?.aprovacao ||
           (portariasPorCondutor.get(c.id) || []).find((p) => p.portaria === 'guarulhos')?.status || '')
+        : '',
+      'Portaria Fortaleza': (portariasPorCondutor.get(c.id) || []).find((p) => p.portaria === 'fortaleza')
+        ? ((portariasPorCondutor.get(c.id) || []).find((p) => p.portaria === 'fortaleza')?.aprovacao ||
+          (portariasPorCondutor.get(c.id) || []).find((p) => p.portaria === 'fortaleza')?.status || '')
         : '',
       'Senha MAGALOG': c.tem_senha_magalog ? 'Sim' : 'Não',
       'Status': statusCondutorLabel(c.status),
@@ -1413,10 +1429,10 @@ export function CondutoresPage() {
                           (portariasPorCondutor.get(cd.id) || []).map((item) => (
                             <span
                               key={item.id}
-                              title={`${item.portaria === 'belo_horizonte' ? 'Belo Horizonte' : 'Guarulhos'}: ${item.aprovacao || item.status || 'Sem status'}`}
+                              title={`${PORTARIA_NOMES[item.portaria] || item.portaria}: ${item.aprovacao || item.status || 'Sem status'}`}
                             >
                               <Badge variant="info">
-                                {item.portaria === 'belo_horizonte' ? 'BH' : 'GRU'} · {item.aprovacao || item.status || 'Sem status'}
+                                {PORTARIA_SIGLAS[item.portaria] || item.portaria} · {item.aprovacao || item.status || 'Sem status'}
                               </Badge>
                             </span>
                           ))

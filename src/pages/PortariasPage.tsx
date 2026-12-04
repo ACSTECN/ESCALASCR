@@ -11,7 +11,14 @@ import type { Condutor, PortariaCondutor, TipoPortaria } from '@/types';
 const PORTARIAS: { value: TipoPortaria; label: string; short: string }[] = [
   { value: 'belo_horizonte', label: 'Belo Horizonte', short: 'BH' },
   { value: 'guarulhos', label: 'Guarulhos', short: 'GRU' },
+  { value: 'fortaleza', label: 'Fortaleza', short: 'HFOR' },
 ];
+
+const nomesPortarias = PORTARIAS.map((item) => item.label);
+const portariasTexto =
+  nomesPortarias.length > 1
+    ? `${nomesPortarias.slice(0, -1).join(', ')} e ${nomesPortarias[nomesPortarias.length - 1]}`
+    : nomesPortarias[0] || '';
 
 type PortariaDraft = Omit<PortariaCondutor, 'id' | 'created_at' | 'updated_at' | 'condutor'>;
 type ParsedRow = Omit<PortariaDraft, 'portaria' | 'condutor_id'>;
@@ -477,7 +484,7 @@ export function PortariasPage() {
   const atualizarDePara = async () => {
     if (relinking) return;
     if (!window.confirm(
-      'Atualizar vínculos de todas as portarias (Belo Horizonte e Guarulhos)?\n\n' +
+      `Atualizar vínculos de todas as portarias (${portariasTexto})?\n\n` +
       'O sistema tentará CPF e nome completo normalizado. Vínculos já existentes não serão alterados.'
     )) return;
 
@@ -494,7 +501,7 @@ export function PortariasPage() {
     if (pendentes.length === 0) {
       setRelinking(false);
       await loadData();
-      alert('Todos os registros das portarias de Belo Horizonte e Guarulhos já estão vinculados.');
+      alert(`Todos os registros das portarias de ${portariasTexto} já estão vinculados.`);
       return;
     }
 
@@ -607,7 +614,7 @@ export function PortariasPage() {
     <div>
       <PageHeader
         title="Portarias"
-        description="Importe e mantenha as liberações de Belo Horizonte e Guarulhos vinculadas aos condutores."
+        description={`Importe e mantenha as liberações de ${portariasTexto} vinculadas aos condutores.`}
         actions={
           <>
             <button

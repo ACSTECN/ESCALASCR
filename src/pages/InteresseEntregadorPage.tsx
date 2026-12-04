@@ -16,6 +16,12 @@ import { formatDateBR } from '@/utils';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Modal } from '@/components/ui/Modal';
 
+const PORTARIA_NOMES: Record<string, string> = {
+  belo_horizonte: 'Belo Horizonte',
+  guarulhos: 'Guarulhos',
+  fortaleza: 'Fortaleza',
+};
+
 const maskCpf = (v: string) => {
   const d = v.replace(/\D/g, '').slice(0, 11);
   if (d.length <= 3) return d;
@@ -318,7 +324,7 @@ export function InteresseEntregadorPage() {
                         {agenda.condutor.portarias.map((item) => (
                           <div key={item.portaria} className="rounded-lg bg-slate-50 px-3 py-2">
                             <div className="text-xs text-slate-500">
-                              {item.portaria === 'belo_horizonte' ? 'Belo Horizonte' : 'Guarulhos'}
+                              {PORTARIA_NOMES[item.portaria] || item.portaria}
                             </div>
                             <div className="mt-0.5 font-semibold text-slate-800">{item.situacao || 'Sem status informado'}</div>
                             {item.data_envio && <div className="mt-0.5 text-xs text-slate-500">Enviado: {item.data_envio}</div>}
