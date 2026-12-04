@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { X, Clock, Users, Target, Plus, Trash2, Pencil, Check, Upload, Download, Square, CheckSquare, ArrowRightLeft, Search, Layers, Lock, UserPlus, AlertTriangle } from 'lucide-react';
+import { X, Clock, Users, Target, Plus, Trash2, Pencil, Check, Upload, Download, Square, CheckSquare, ArrowRightLeft, Search, Layers, Lock, UserPlus, AlertTriangle, Eye } from 'lucide-react';
 import type { Coleta, Condutor, Agendamento, Grupo, GrupoCondutor, StatusAgendamento } from '@/types';
 import { calcColetaStats, dbAgendamentos, dbCondutores, dbColetas, dbGrupos, dbMensagensMagalog } from '@/lib/db';
-import { formatDateBR, formatTime, getOccupancyColor, colorClasses, toCSV, downloadFile } from '@/utils';
+import { formatDateBR, formatTime, getOccupancyColor, colorClasses, toCSV, downloadFile, objetosParaTabela } from '@/utils';
 import { STATUS_AGENDAMENTO_LABELS, STATUS_COLETA_LABELS } from '@/types';
 import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
+import { PreviewEscalaModal } from '@/components/ui/PreviewEscalaModal';
 import { useAuthStore } from '@/store/auth';
 import { canWrite } from '@/store/auth';
 
@@ -111,6 +112,13 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
   const [filtroStatus, setFiltroStatus] = useState<StatusAgendamento | ''>('');
   const [exportStatus, setExportStatus] = useState<StatusAgendamento | ''>('');
   const [buscaNome, setBuscaNome] = useState('');
+  const [preview, setPreview] = useState<{
+    titulo: string;
+    subtitulo: string;
+    colunas: string[];
+    linhas: (string | number)[][];
+    nomeArquivo: string;
+  } | null>(null);
 
   // Liberação da agenda para grupos (elegibilidade do entregador)
   const [grupos, setGrupos] = useState<Grupo[]>([]);
@@ -955,8 +963,10 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
     }
   };
 
-  const exportarAgendamentos = () => {
-    if (!coleta) return;
+  // Monta as linhas da escala conforme o filtro de status escolhido.
+  // Usado tanto para baixar o CSV quanto para a prévia em imagem.
+  const construirLinhasExport = () => {
+    if (!coleta) return null;
 
     const exportarCampinas = shouldUseCampinasExportLayout(coleta);
 
@@ -998,9 +1008,34 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
           'Data': formatDateBR(coleta.data_coleta),
           'Horário': formatTime(coleta.horario),
         }));
-    const csv = toCSV(linhas);
+
     const sufixo = exportStatus ? `_${exportStatus}` : '';
-    downloadFile(csv, `agendamentos_${coleta.hub?.sigla}_${coleta.data_coleta}${sufixo}.csv`);
+    return { linhas, sufixo };
+  };
+
+  const exportarAgendamentos = () => {
+    if (!coleta) return;
+    const dados = construirLinhasExport();
+    if (!dados) return;
+    downloadFile(
+      toCSV(dados.linhas),
+      `agendamentos_${coleta.hub?.sigla}_${coleta.data_coleta}${dados.sufixo}.csv`
+    );
+  };
+
+  const abrirPreview = () => {
+    if (!coleta) return;
+    const dados = construirLinhasExport();
+    if (!dados) return;
+    const { colunas, linhas } = objetosParaTabela(dados.linhas);
+    const rotuloStatus = exportStatus ? STATUS_AGENDAMENTO_LABELS[exportStatus] : 'Todos os status';
+    setPreview({
+      titulo: `Escala ${coleta.hub?.sigla || ''} — ${formatDateBR(coleta.data_coleta)}`,
+      subtitulo: `Horário ${formatTime(coleta.horario)} • ${rotuloStatus} • ${linhas.length} condutor(es)`,
+      colunas,
+      linhas,
+      nomeArquivo: `escala_${coleta.hub?.sigla}_${coleta.data_coleta}${dados.sufixo}.png`,
+    });
   };
 
   return (
@@ -1440,6 +1475,13 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
                   })}
                 </select>
                 <button
+                  onClick={abrirPreview}
+                  title="Pré-visualizar escala (copiar imagem)"
+                  className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-100 rounded"
+                >
+                  <Eye size={16} />
+                </button>
+                <button
                   onClick={exportarAgendamentos}
                   title={exportStatus ? `Exportar somente ${STATUS_AGENDAMENTO_LABELS[exportStatus]}` : 'Exportar todos'}
                   className="p-1 text-slate-400 hover:text-green-600 hover:bg-slate-100 rounded"
@@ -1840,6 +1882,17 @@ export function ColetaDetailDrawer({ coleta, onClose, onUpdated, onRefresh }: Co
           </div>
         </div>
       </Modal>
+
+      {preview && (
+        <PreviewEscalaModal
+          titulo={preview.titulo}
+          subtitulo={preview.subtitulo}
+          colunas={preview.colunas}
+          linhas={preview.linhas}
+          nomeArquivo={preview.nomeArquivo}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </>
   );
 }

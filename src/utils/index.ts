@@ -130,6 +130,156 @@ export const downloadFile = (
   URL.revokeObjectURL(url);
 };
 
+// Converte um array de objetos (mesmo formato do CSV) em colunas + linhas
+export const objetosParaTabela = (rows: Record<string, unknown>[]) => {
+  if (rows.length === 0) return { colunas: [] as string[], linhas: [] as (string | number)[][] };
+  const colunas = Object.keys(rows[0]);
+  const linhas = rows.map((r) => colunas.map((c) => (r[c] ?? '') as string | number));
+  return { colunas, linhas };
+};
+
+const truncarTexto = (ctx: CanvasRenderingContext2D, texto: string, larguraMax: number) => {
+  if (ctx.measureText(texto).width <= larguraMax) return texto;
+  let corte = texto;
+  while (corte.length > 1 && ctx.measureText(corte + '…').width > larguraMax) {
+    corte = corte.slice(0, -1);
+  }
+  return corte + '…';
+};
+
+export interface TabelaPreview {
+  titulo: string;
+  subtitulo?: string;
+  colunas: string[];
+  linhas: (string | number)[][];
+}
+
+// Desenha a tabela em um canvas (para preview / copiar imagem / salvar PNG)
+export const renderTabelaCanvas = ({ titulo, subtitulo, colunas, linhas }: TabelaPreview): HTMLCanvasElement => {
+  const dpr = 2;
+  const padding = 24;
+  const padCell = 10;
+  const rowH = 28;
+  const headerH = 34;
+  const titleH = subtitulo ? 60 : 42;
+  const footerH = 34;
+  const fontBody = '13px "Segoe UI", Arial, sans-serif';
+  const fontBold = 'bold 13px "Segoe UI", Arial, sans-serif';
+  const fontTitle = 'bold 17px "Segoe UI", Arial, sans-serif';
+  const fontSub = '12px "Segoe UI", Arial, sans-serif';
+
+  const medidas = document.createElement('canvas').getContext('2d')!;
+  const larguras = colunas.map((col, i) => {
+    medidas.font = fontBold;
+    let w = medidas.measureText(col).width;
+    medidas.font = fontBody;
+    for (const l of linhas) w = Math.max(w, medidas.measureText(String(l[i] ?? '')).width);
+    return Math.min(Math.max(w + padCell * 2, 70), 380);
+  });
+
+  const totalW = larguras.reduce((a, b) => a + b, 0) + padding * 2;
+  const totalH = padding + titleH + headerH + linhas.length * rowH + footerH + padding;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = totalW * dpr;
+  canvas.height = totalH * dpr;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, totalW, totalH);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = fontTitle;
+  ctx.fillText(titulo, padding, padding + 12);
+  if (subtitulo) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = fontSub;
+    ctx.fillText(subtitulo, padding, padding + 34);
+  }
+
+  const tableTop = padding + titleH;
+  const tableW = totalW - padding * 2;
+
+  // Cabeçalho
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(padding, tableTop, tableW, headerH);
+  ctx.font = fontBold;
+  ctx.fillStyle = '#ffffff';
+  let hx = padding;
+  colunas.forEach((col, i) => {
+    ctx.fillText(truncarTexto(ctx, col, larguras[i] - padCell * 2), hx + padCell, tableTop + headerH / 2);
+    hx += larguras[i];
+  });
+
+  // Linhas
+  let y = tableTop + headerH;
+  ctx.font = fontBody;
+  linhas.forEach((linha, idx) => {
+    if (idx % 2 === 1) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(padding, y, tableW, rowH);
+    }
+    ctx.fillStyle = '#334155';
+    let cx = padding;
+    linha.forEach((cell, i) => {
+      ctx.fillText(truncarTexto(ctx, String(cell ?? ''), larguras[i] - padCell * 2), cx + padCell, y + rowH / 2);
+      cx += larguras[i];
+    });
+    y += rowH;
+  });
+
+  // Grade
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padding + 0.5, tableTop + 0.5, tableW - 1, headerH + linhas.length * rowH - 1);
+
+  // Rodapé
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.moveTo(padding, y + 0.5);
+  ctx.lineTo(totalW - padding, y + 0.5);
+  ctx.stroke();
+  ctx.fillStyle = '#64748b';
+  ctx.font = fontSub;
+  ctx.textAlign = 'right';
+  ctx.fillText(
+    `${linhas.length} registro(s) • gerado em ${new Date().toLocaleString('pt-BR')}`,
+    totalW - padding,
+    y + footerH / 2
+  );
+
+  return canvas;
+};
+
+export const copiarCanvasParaClipboard = async (canvas: HTMLCanvasElement): Promise<boolean> => {
+  try {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false;
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), 'image/png'));
+    if (!blob) return false;
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const downloadCanvasPNG = (canvas: HTMLCanvasElement, filename: string) => {
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }, 'image/png');
+};
+
 // Gerar CSV a partir de array de objetos
 export const toCSV = (rows: Record<string, unknown>[]): string => {
   if (rows.length === 0) return '';

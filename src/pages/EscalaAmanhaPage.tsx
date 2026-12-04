@@ -1,14 +1,15 @@
 import { useEffect, useState, useMemo } from 'react';
 import { addDays, format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { Download, AlertTriangle, Users, Target, CheckCircle2, XCircle, TrendingUp } from 'lucide-react';
+import { Download, AlertTriangle, Users, Target, CheckCircle2, XCircle, TrendingUp, Eye } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Badge } from '@/components/ui/Badge';
+import { PreviewEscalaModal } from '@/components/ui/PreviewEscalaModal';
 import { dbColetas, dbCidades, dbHubs } from '@/lib/db';
 import { calcColetaStats } from '@/lib/db';
 import type { Coleta, Cidade, Hub } from '@/types';
-import { formatDateBR, formatTime, toCSV, downloadFile } from '@/utils';
+import { formatDateBR, formatTime, toCSV, downloadFile, objetosParaTabela } from '@/utils';
 import { STATUS_AGENDAMENTO_LABELS } from '@/types';
 
 export function EscalaAmanhaPage() {
@@ -21,6 +22,13 @@ export function EscalaAmanhaPage() {
   const [filtroHub, setFiltroHub] = useState('');
   const [filtroStatus, setFiltroStatus] = useState('');
   const [expandedHub, setExpandedHub] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{
+    titulo: string;
+    subtitulo: string;
+    colunas: string[];
+    linhas: (string | number)[][];
+    nomeArquivo: string;
+  } | null>(null);
 
   const amanha = addDays(new Date(), 1);
   const amanhaStr = format(amanha, 'yyyy-MM-dd');
@@ -96,8 +104,8 @@ export function EscalaAmanhaPage() {
 
   const hubsFiltrados = filtroCidade ? hubs.filter((h) => h.cidade_id === filtroCidade) : hubs;
 
-  const exportarCSV = () => {
-    const rows = coletasFiltradas.flatMap((c) => {
+  const construirLinhas = () => {
+    return coletasFiltradas.flatMap((c) => {
       const stats = calcColetaStats(c);
       const ags = (c.agendamentos || []).filter((a) => a.status !== 'cancelado');
       if (ags.length === 0) {
@@ -127,7 +135,28 @@ export function EscalaAmanhaPage() {
         Status_agendamento: STATUS_AGENDAMENTO_LABELS[a.status],
       }));
     });
-    downloadFile(toCSV(rows), `escala-amanha-${amanhaStr}.csv`);
+  };
+
+  const exportarCSV = () => {
+    downloadFile(toCSV(construirLinhas()), `escala-amanha-${amanhaStr}.csv`);
+  };
+
+  const abrirPreview = () => {
+    const { colunas, linhas } = objetosParaTabela(construirLinhas());
+    const cidade = cidades.find((c) => c.id === filtroCidade)?.nome;
+    const hub = hubs.find((h) => h.id === filtroHub)?.sigla;
+    const filtros = [
+      cidade ? `Cidade: ${cidade}` : null,
+      hub ? `HUB: ${hub}` : null,
+      filtroStatus === 'abaixo' ? 'Abaixo da meta' : filtroStatus === 'atingido' ? 'Meta atingida' : null,
+    ].filter(Boolean);
+    setPreview({
+      titulo: `Escala de Amanhã — ${formatDateBR(amanhaStr)}`,
+      subtitulo: `${filtros.length ? filtros.join(' • ') + ' • ' : ''}${linhas.length} registro(s)`,
+      colunas,
+      linhas,
+      nomeArquivo: `escala-amanha-${amanhaStr}.png`,
+    });
   };
 
   const kpiCards = [
@@ -145,9 +174,14 @@ export function EscalaAmanhaPage() {
         title="Escala de Amanhã"
         description={`Programação para ${formatDateBR(amanhaStr)} (${format(amanha, 'EEEE', { locale: ptBR })})`}
         actions={
-          <button className="btn-secondary" onClick={exportarCSV}>
-            <Download size={16} /> Exportar CSV
-          </button>
+          <div className="flex items-center gap-2">
+            <button className="btn-secondary" onClick={abrirPreview}>
+              <Eye size={16} /> Prévia
+            </button>
+            <button className="btn-secondary" onClick={exportarCSV}>
+              <Download size={16} /> Exportar CSV
+            </button>
+          </div>
         }
       />
 
@@ -283,6 +317,17 @@ export function EscalaAmanhaPage() {
             );
           })}
         </div>
+      )}
+
+      {preview && (
+        <PreviewEscalaModal
+          titulo={preview.titulo}
+          subtitulo={preview.subtitulo}
+          colunas={preview.colunas}
+          linhas={preview.linhas}
+          nomeArquivo={preview.nomeArquivo}
+          onClose={() => setPreview(null)}
+        />
       )}
     </div>
   );
