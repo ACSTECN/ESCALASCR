@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Save, Settings as SettingsIcon, Users, Plus, Trash2, Pencil } from 'lucide-react';
+import { Save, Settings as SettingsIcon, Users, Plus, Trash2, Pencil, KeyRound } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -29,6 +29,12 @@ export function ConfiguracoesPage() {
   const [savingUser, setSavingUser] = useState(false);
   const [userError, setUserError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Usuario | null>(null);
+
+  // Reset de senha
+  const [resetTarget, setResetTarget] = useState<Usuario | null>(null);
+  const [novaSenha, setNovaSenha] = useState('');
+  const [savingReset, setSavingReset] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const loadUsuarios = async () => {
     setLoadingUsers(true);
@@ -78,6 +84,14 @@ export function ConfiguracoesPage() {
           setUserError(error.message);
           return;
         }
+        // Se uma nova senha foi informada, redefine via Edge Function
+        if (formUser.senha) {
+          const { error: errSenha } = await dbUsuarios.resetPassword(editingUser.id, formUser.senha);
+          if (errSenha) {
+            setUserError(errSenha.message);
+            return;
+          }
+        }
       } else {
         const { error } = await dbUsuarios.create({
           nome: formUser.nome,
@@ -109,6 +123,30 @@ export function ConfiguracoesPage() {
     }
     setDeleteTarget(null);
     loadUsuarios();
+  };
+
+  const abrirResetSenha = (u: Usuario) => {
+    setResetTarget(u);
+    setNovaSenha('');
+    setResetError(null);
+  };
+
+  const resetarSenha = async () => {
+    if (!resetTarget) return;
+    if (novaSenha.length < 6) {
+      setResetError('A senha deve ter ao menos 6 caracteres');
+      return;
+    }
+    setSavingReset(true);
+    setResetError(null);
+    const { error } = await dbUsuarios.resetPassword(resetTarget.id, novaSenha);
+    setSavingReset(false);
+    if (error) {
+      setResetError(error.message);
+      return;
+    }
+    setResetTarget(null);
+    setNovaSenha('');
   };
 
   const salvar = async () => {
@@ -281,6 +319,13 @@ export function ConfiguracoesPage() {
                         >
                           <Pencil size={14} />
                         </button>
+                        <button
+                          className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded mr-1"
+                          onClick={() => abrirResetSenha(u)}
+                          title="Resetar senha"
+                        >
+                          <KeyRound size={14} />
+                        </button>
                         {u.id !== user?.id && (
                           <button
                             className="p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded"
@@ -372,6 +417,46 @@ export function ConfiguracoesPage() {
         message={`Deseja excluir o usuário ${deleteTarget?.nome}? Esta ação não pode ser desfeita.`}
         confirmLabel="Excluir"
       />
+
+      {/* Modal de reset de senha */}
+      <Modal
+        open={!!resetTarget}
+        onClose={() => setResetTarget(null)}
+        title="Resetar senha"
+        size="md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">
+            Definir uma nova senha para{' '}
+            <span className="font-medium text-slate-700">{resetTarget?.nome}</span>.
+          </p>
+          <div>
+            <label className="label">Nova senha</label>
+            <input
+              type="password"
+              className="input"
+              value={novaSenha}
+              onChange={(e) => setNovaSenha(e.target.value)}
+              placeholder="••••••••"
+              autoFocus
+            />
+            <p className="text-xs text-slate-400 mt-1">Mínimo de 6 caracteres.</p>
+          </div>
+
+          {resetError && (
+            <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm border border-red-200">
+              {resetError}
+            </div>
+          )}
+
+          <div className="flex gap-2 pt-2">
+            <button className="btn-primary flex-1" onClick={resetarSenha} disabled={savingReset}>
+              {savingReset ? 'Salvando...' : 'Redefinir senha'}
+            </button>
+            <button className="btn-secondary" onClick={() => setResetTarget(null)}>Cancelar</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

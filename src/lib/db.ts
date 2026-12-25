@@ -775,6 +775,17 @@ export const dbUsuarios = {
     if (error) return { data: null, error };
     return { data: json, error: null };
   },
+
+  // Redefine a senha de um usuário existente via Edge Function (precisa de service_role)
+  resetPassword: async (id: string, password: string) => {
+    const { data: json, error } = await chamarFuncaoUsuario(
+      'reset-password',
+      { id, password },
+      'Erro ao redefinir senha'
+    );
+    if (error) return { data: null, error };
+    return { data: json, error: null };
+  },
 };
 
 // ============================================================
