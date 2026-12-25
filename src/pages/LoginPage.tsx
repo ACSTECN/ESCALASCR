@@ -1,15 +1,28 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { resetSenhaEsquecida } from '@/lib/db';
 import { useAuthStore } from '@/store/auth';
-import { Mail, Lock, Loader2, ShieldCheck, RadioTower, Sparkles } from 'lucide-react';
+import { Mail, Lock, Loader2, ShieldCheck, RadioTower, Sparkles, KeyRound, CheckCircle2 } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { Modal } from '@/components/ui/Modal';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Esqueceu senha (reset sem login)
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<'identificar' | 'redefinir' | 'sucesso'>('identificar');
+  const [fEmail, setFEmail] = useState('');
+  const [fCodigo, setFCodigo] = useState('');
+  const [fNova, setFNova] = useState('');
+  const [fConfirma, setFConfirma] = useState('');
+  const [fLoading, setFLoading] = useState(false);
+  const [fError, setFError] = useState<string | null>(null);
+  const [fNome, setFNome] = useState<string | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
@@ -78,6 +91,62 @@ export function LoginPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const abrirEsqueceu = () => {
+    setForgotStep('identificar');
+    setFEmail(email);
+    setFCodigo('');
+    setFNova('');
+    setFConfirma('');
+    setFError(null);
+    setFNome(null);
+    setForgotOpen(true);
+  };
+
+  // Etapa 1: valida e-mail + senha de acesso no servidor.
+  const verificarCodigo = async () => {
+    const mail = fEmail.trim().toLowerCase();
+    if (!mail) {
+      setFError('Informe o e-mail para resetar.');
+      return;
+    }
+    if (!fCodigo) {
+      setFError('Informe a senha de acesso.');
+      return;
+    }
+    setFLoading(true);
+    setFError(null);
+    const { data, error } = await resetSenhaEsquecida(mail, fCodigo);
+    setFLoading(false);
+    if (error) {
+      setFError(error.message);
+      return;
+    }
+    setFNome(data?.nome ?? null);
+    setForgotStep('redefinir');
+  };
+
+  // Etapa 2: define a nova senha.
+  const confirmarReset = async () => {
+    const mail = fEmail.trim().toLowerCase();
+    if (fNova.length < 6) {
+      setFError('A nova senha deve ter ao menos 6 caracteres.');
+      return;
+    }
+    if (fNova !== fConfirma) {
+      setFError('As senhas não conferem.');
+      return;
+    }
+    setFLoading(true);
+    setFError(null);
+    const { error } = await resetSenhaEsquecida(mail, fCodigo, fNova);
+    setFLoading(false);
+    if (error) {
+      setFError(error.message);
+      return;
+    }
+    setForgotStep('sucesso');
   };
 
   return (
@@ -185,7 +254,7 @@ export function LoginPage() {
               </button>
             </form>
 
-            <div className="mt-5 text-center">
+            <div className="mt-5 flex items-center justify-center gap-4">
               <button
                 type="button"
                 onClick={handleSignUp}
@@ -193,6 +262,15 @@ export function LoginPage() {
                 disabled={loading}
               >
                 Criar nova conta
+              </button>
+              <span className="text-slate-300">•</span>
+              <button
+                type="button"
+                onClick={abrirEsqueceu}
+                className="text-sm font-semibold text-slate-500 hover:text-slate-700"
+                disabled={loading}
+              >
+                Esqueceu a senha?
               </button>
             </div>
 
@@ -209,6 +287,136 @@ export function LoginPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal Esqueceu senha */}
+      <Modal
+        open={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        title="Esqueceu a senha"
+        size="sm"
+      >
+        {forgotStep === 'identificar' && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-500">
+              Informe seu e-mail e a senha de acesso para liberar a redefinição.
+            </p>
+            <div>
+              <label className="label">E-mail</label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                <input
+                  type="email"
+                  className="input pl-10"
+                  placeholder="seu@email.com"
+                  value={fEmail}
+                  onChange={(e) => setFEmail(e.target.value)}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="label">Senha de acesso</label>
+              <div className="relative">
+                <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                <input
+                  type="password"
+                  className="input pl-10"
+                  placeholder="••••••••"
+                  value={fCodigo}
+                  onChange={(e) => setFCodigo(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {fError && (
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {fError}
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <button className="btn-primary flex-1" onClick={verificarCodigo} disabled={fLoading}>
+                {fLoading ? <Loader2 className="animate-spin" size={18} /> : 'Continuar'}
+              </button>
+              <button className="btn-secondary" onClick={() => setForgotOpen(false)} disabled={fLoading}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {forgotStep === 'redefinir' && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-500">
+              {fNome ? (
+                <>Olá, <span className="font-medium text-slate-700">{fNome}</span>. </>
+              ) : null}
+              Defina a nova senha para <span className="font-medium text-slate-700">{fEmail}</span>.
+            </p>
+            <div>
+              <label className="label">Nova senha</label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                <input
+                  type="password"
+                  className="input pl-10"
+                  placeholder="••••••••"
+                  value={fNova}
+                  onChange={(e) => setFNova(e.target.value)}
+                  autoFocus
+                />
+              </div>
+              <p className="mt-1 text-xs text-slate-400">Mínimo de 6 caracteres.</p>
+            </div>
+            <div>
+              <label className="label">Confirmar nova senha</label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                <input
+                  type="password"
+                  className="input pl-10"
+                  placeholder="••••••••"
+                  value={fConfirma}
+                  onChange={(e) => setFConfirma(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {fError && (
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {fError}
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <button className="btn-primary flex-1" onClick={confirmarReset} disabled={fLoading}>
+                {fLoading ? <Loader2 className="animate-spin" size={18} /> : 'Redefinir senha'}
+              </button>
+              <button
+                className="btn-secondary"
+                onClick={() => { setForgotStep('identificar'); setFError(null); }}
+                disabled={fLoading}
+              >
+                Voltar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {forgotStep === 'sucesso' && (
+          <div className="space-y-4 text-center">
+            <CheckCircle2 className="mx-auto text-emerald-500" size={48} />
+            <div>
+              <h3 className="text-lg font-semibold text-slate-800">Senha redefinida</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Use a nova senha para entrar no sistema.
+              </p>
+            </div>
+            <button className="btn-primary w-full" onClick={() => setForgotOpen(false)}>
+              Voltar ao login
+            </button>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

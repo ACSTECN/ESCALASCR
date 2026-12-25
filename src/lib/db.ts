@@ -788,6 +788,57 @@ export const dbUsuarios = {
   },
 };
 
+// Reset de senha SEM login (tela "Esqueceu senha").
+// O codigo de acesso e validado no servidor (Edge Function reset-password-public).
+// Sem novaSenha -> apenas verifica/valida. Com novaSenha -> redefine.
+export const resetSenhaEsquecida = async (
+  email: string,
+  codigo: string,
+  novaSenha?: string
+): Promise<{ data: { success?: boolean; verificado?: boolean; redefinido?: boolean; nome?: string | null } | null; error: Error | null }> => {
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/reset-password-public`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+      },
+      body: JSON.stringify({ email, codigo, novaSenha }),
+    });
+
+    const texto = await res.text();
+    let json: any = null;
+    try {
+      json = texto ? JSON.parse(texto) : null;
+    } catch {
+      json = null;
+    }
+
+    if (!res.ok) {
+      if (res.status === 404) {
+        return {
+          data: null,
+          error: new Error(
+            'A função de reset não está publicada no Supabase (404). Publique a Edge Function reset-password-public.'
+          ),
+        };
+      }
+      return {
+        data: null,
+        error: new Error(json?.error || json?.message || 'Não foi possível redefinir a senha.'),
+      };
+    }
+
+    return { data: json, error: null };
+  } catch (err: any) {
+    return {
+      data: null,
+      error: new Error(err?.message || 'Falha de conexão com o Supabase. Verifique sua internet.'),
+    };
+  }
+};
+
 // ============================================================
 // MENSAGENS MAGALOG (Gmail API)
 // ============================================================
