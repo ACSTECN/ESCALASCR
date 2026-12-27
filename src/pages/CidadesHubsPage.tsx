@@ -9,11 +9,11 @@ import { dbCidades, dbHubs } from '@/lib/db';
 import { toCSV, downloadFile } from '@/utils';
 import type { Cidade, Hub } from '@/types';
 import { useAuthStore } from '@/store/auth';
-import { isAdmin } from '@/store/auth';
+import { isAdminOrSupervisor } from '@/store/auth';
 
 export function CidadesHubsPage() {
   const user = useAuthStore((s) => s.user);
-  const canEdit = isAdmin(user?.perfil);
+  const canEdit = isAdminOrSupervisor(user?.perfil);
 
   const [cidades, setCidades] = useState<Cidade[]>([]);
   const [hubs, setHubs] = useState<Hub[]>([]);

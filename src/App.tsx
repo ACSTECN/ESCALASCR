@@ -103,7 +103,7 @@ function AppRoutes() {
         <Route
           path="cidades-hubs"
           element={
-            <ProtectedRoute roles={['admin']}>
+            <ProtectedRoute roles={['admin', 'supervisor']}>
               <CidadesHubsPage />
             </ProtectedRoute>
           }

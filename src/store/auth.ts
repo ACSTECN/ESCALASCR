@@ -53,3 +53,8 @@ export const canManageGoals = (perfil: PerfilUsuario | undefined): boolean =>
 
 export const isAdmin = (perfil: PerfilUsuario | undefined): boolean =>
   hasPermission(perfil, ['admin']);
+
+// Supervisor tem o mesmo acesso do admin em todo o sistema,
+// com exceção das telas de Configurações (usuários e parâmetros).
+export const isAdminOrSupervisor = (perfil: PerfilUsuario | undefined): boolean =>
+  hasPermission(perfil, ['admin', 'supervisor']);

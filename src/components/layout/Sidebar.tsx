@@ -38,7 +38,7 @@ const navItems: NavItem[] = [
   { to: '/lista-espera', label: 'Lista de Espera', icon: ClipboardList, roles: ['admin', 'supervisor', 'operador', 'visualizador'] },
   { to: '/mensagens', label: 'Mensagens MAGALOG', icon: Mail, roles: ['admin', 'supervisor', 'operador', 'visualizador'] },
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'supervisor', 'visualizador'] },
-  { to: '/cidades-hubs', label: 'Cidades & HUBs', icon: MapPin, roles: ['admin'] },
+  { to: '/cidades-hubs', label: 'Cidades & HUBs', icon: MapPin, roles: ['admin', 'supervisor'] },
   { to: '/historico', label: 'Histórico', icon: History, roles: ['admin', 'supervisor'] },
   { to: '/configuracoes', label: 'Configurações', icon: Settings, roles: ['admin'] },
 ];

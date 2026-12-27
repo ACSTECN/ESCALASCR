@@ -25,7 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { dbGmail, dbMensagensMagalog } from '@/lib/db';
-import { useAuthStore, isAdmin } from '@/store/auth';
+import { useAuthStore, isAdminOrSupervisor } from '@/store/auth';
 import { useMensagensStore } from '@/store/mensagens';
 import { toCSV, downloadFile } from '@/utils';
 import type { GmailStatus, MensagemMagalog, TipoMensagemMagalog } from '@/types';
@@ -50,7 +50,7 @@ const badgeTipo: Record<TipoMensagemMagalog, 'warning' | 'info' | 'gray'> = {
 
 export function MensagensMagalogPage() {
   const user = useAuthStore((s) => s.user);
-  const admin = isAdmin(user?.perfil);
+  const admin = isAdminOrSupervisor(user?.perfil);
   const carregarContador = useMensagensStore((s) => s.carregar);
 
   const [searchParams, setSearchParams] = useSearchParams();
