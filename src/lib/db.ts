@@ -765,14 +765,35 @@ export const dbUsuarios = {
     return { data: json?.user ?? json, error: null };
   },
 
-  // Remove usuário via Edge Function
+  // Remove usuário. Tenta primeiro a RPC no banco (excluir_usuario), que não
+  // depende de Edge Function publicada; se ela não existir, cai para a função.
   remove: async (id: string) => {
+    const { error: rpcError } = await supabase.rpc('excluir_usuario', { p_id: id });
+    if (!rpcError) {
+      return { data: { success: true }, error: null };
+    }
+
+    // RPC ausente (migração 0026 pendente) -> tenta a Edge Function.
+    const rpcIndisponivel = /could not find the function|does not exist|schema cache/i.test(
+      rpcError.message || ''
+    );
+    if (!rpcIndisponivel) {
+      return { data: null, error: new Error(rpcError.message) };
+    }
+
     const { data: json, error } = await chamarFuncaoUsuario(
       'delete-user',
       { id },
       'Erro ao excluir usuário'
     );
-    if (error) return { data: null, error };
+    if (error) {
+      return {
+        data: null,
+        error: new Error(
+          'Não foi possível excluir o usuário. Rode a migração 0026 no Supabase ou publique a Edge Function delete-user.'
+        ),
+      };
+    }
     return { data: json, error: null };
   },
 

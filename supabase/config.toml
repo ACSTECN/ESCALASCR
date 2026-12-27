@@ -16,3 +16,11 @@ verify_jwt = false
 # Chamada pelo Supabase Cron (autenticação por x-sync-secret) ou por admin
 [functions.gmail-sync]
 verify_jwt = false
+
+# Reset de senha pelo admin (chamada autenticada com o token do usuário)
+[functions.reset-password]
+verify_jwt = true
+
+# Reset de senha público (chamado na tela de login, sem sessão)
+[functions.reset-password-public]
+verify_jwt = false
