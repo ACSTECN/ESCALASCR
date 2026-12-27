@@ -36,6 +36,12 @@ begin
     raise exception 'Usuário não encontrado';
   end if;
 
+  -- Solta as referências que NÃO têm cascade: agendamentos e coletas guardam
+  -- quem criou o registro (created_by). Sem isso o delete falha por foreign key.
+  -- As demais (usuario_hubs, historico_alteracoes) já são cascade/set null.
+  update public.agendamentos set created_by = null where created_by = p_id;
+  update public.coletas      set created_by = null where created_by = p_id;
+
   -- Remove o usuário do auth; o perfil em public.usuarios cai por cascade.
   delete from auth.users where id = p_id;
 end;
